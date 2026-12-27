@@ -44,3 +44,6 @@ create table if not exists members (
   created_at timestamptz not null default now()
 );
 create index if not exists members_assembly on members (assembly_id, created_at);
+
+-- Goes up by one on every update, so a collector can't overwrite a change they haven't seen.
+alter table members add column if not exists version integer not null default 1;

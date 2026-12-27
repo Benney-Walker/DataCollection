@@ -9,6 +9,10 @@ Spring Boot API with a Postgres database. There is no login: anyone with the add
 | `PUT /api/assemblies/{id}` | Renames one: `{"name": "..."}`. Its members stay linked |
 | `POST /api/submissions` | Saves one member: `{"id": "<uuid>", "assemblyId": 1, "data": {...}}` |
 | `GET /api/assemblies/{id}/submissions` | Lists the members of one assembly |
+| `GET /api/assemblies/{id}/members?search=ama` | Finds up to 20 members by name |
+| `GET /api/submissions/{id}` | Opens one member: `{id, assemblyId, version, data}` |
+| `PUT /api/submissions/{id}` | Replaces a member's answers: `{"version": 1, "data": {...}}`. 409 if someone else changed them first |
+| `POST /api/assemblies/{id}/import` | Adds up to 1000 members: `{"rows": [{"id": "<uuid>", "data": {...}}]}`. Saves all or none, and skips ids already saved |
 
 Typed-in answers such as names, hometown and occupation are saved in all caps. Dropdown choices, dates, phone and email are not changed.
 

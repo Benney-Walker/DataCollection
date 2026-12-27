@@ -1,28 +1,28 @@
 package com.bynexlabs.datacollection;
 
-import java.time.Instant;
-import java.time.LocalDate;
-import java.time.format.DateTimeParseException;
-import java.util.Arrays;
-import java.util.HashMap;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
@@ -32,19 +32,19 @@ public class ApiController {
     public record NewAssembly(String name) {}
     /** The browser picks the id, so retrying after a dropped connection can't save the same member twice. */
     public record Submission(UUID id, Long assemblyId, Map<String, String> data) {}
-    public record Entry(Instant createdAt, Map<String, String> data) {}
+    public record Update(Integer version, Map<String, String> data) {}
+    public record ImportRow(UUID id, Map<String, String> data) {}
+    public record Import(List<ImportRow> rows) {}
+    public record RowError(int index, String error) {}
 
-    private static final String INSERT = "insert into members (id, assembly_id, "
-            + Arrays.stream(MemberField.values()).map(f -> f.column).collect(Collectors.joining(", "))
-            + ") values (:id, :assemblyId, "
-            + Arrays.stream(MemberField.values()).map(f -> f.isDate() ? "cast(:" + f.json + " as date)" : ":" + f.json)
-                    .collect(Collectors.joining(", "))
-            + ") on conflict (id) do nothing";
+    private static final int IMPORT_LIMIT = 1000;
 
     private final JdbcClient db;
+    private final MemberRepository members;
 
-    ApiController(JdbcClient db) {
+    ApiController(JdbcClient db, MemberRepository members) {
         this.db = db;
+        this.members = members;
     }
 
     @GetMapping("/health")
@@ -68,7 +68,7 @@ public class ApiController {
     }
 
     private ResponseEntity<?> saveAssembly(String typed, HttpStatus success, String sql, Map<String, ?> params) {
-        String name = clean(typed);
+        String name = MemberRepository.clean(typed);
         if (name == null || name.length() > 200) return error(HttpStatus.BAD_REQUEST, "Enter a name of up to 200 characters.");
         try {
             Optional<Assembly> saved = db.sql(sql).params(params).param("name", name).query(Assembly.class).optional();
@@ -80,52 +80,92 @@ public class ApiController {
     }
 
     @GetMapping("/assemblies/{id}/submissions")
-    List<Entry> submissions(@PathVariable long id) {
-        return db.sql("select * from members where assembly_id = :id order by created_at, id").param("id", id)
-                .query((rs, n) -> {
-                    Map<String, String> data = new LinkedHashMap<>();
-                    for (MemberField f : MemberField.values()) {
-                        String value = rs.getString(f.column);
-                        if (value != null) data.put(f.json, value);
-                    }
-                    return new Entry(rs.getTimestamp("created_at").toInstant(), data);
-                }).list();
+    List<MemberRepository.Entry> submissions(@PathVariable long id) {
+        return members.inAssembly(id);
+    }
+
+    @GetMapping("/assemblies/{id}/members")
+    List<MemberRepository.Match> search(@PathVariable long id, @RequestParam(defaultValue = "") String search) {
+        return members.search(id, search);
     }
 
     @PostMapping("/submissions")
     ResponseEntity<?> submit(@RequestBody Submission body) {
-        if (body.id() == null || body.assemblyId() == null || body.data() == null) {
+        if (body.id() == null || body.assemblyId() == null) {
             return error(HttpStatus.BAD_REQUEST, "Choose an assembly and fill in the form first.");
         }
-        Map<String, Object> params = new HashMap<>();
-        params.put("id", body.id());
-        params.put("assemblyId", body.assemblyId());
-        for (MemberField f : MemberField.values()) {
-            String value = clean(body.data().get(f.json));
-            if (value == null && f.requiredLabel != null) return error(HttpStatus.BAD_REQUEST, f.requiredLabel + " is required.");
-            if (value != null && f.isDate()) {
-                try {
-                    LocalDate.parse(value);
-                } catch (DateTimeParseException e) {
-                    return error(HttpStatus.BAD_REQUEST, "\"" + value + "\" is not a valid date.");
-                }
-            }
-            params.put(f.json, value != null && f.isFreeText() ? allCaps(value) : value);
-        }
         try {
-            db.sql(INSERT).params(params).update();
+            members.add(body.id(), body.assemblyId(), MemberRepository.tidy(body.data()));
         } catch (DataIntegrityViolationException e) {
             return error(HttpStatus.BAD_REQUEST, "That assembly is no longer on the list. Choose another one.");
         }
         return ResponseEntity.status(HttpStatus.CREATED).body(Map.of("id", body.id()));
     }
 
-    private static String clean(String value) {
-        return value == null || value.isBlank() ? null : value.replace("\0", "").strip();
+    @GetMapping("/submissions/{id}")
+    ResponseEntity<?> member(@PathVariable UUID id) {
+        Optional<MemberRepository.Member> member = members.find(id);
+        return member.isPresent() ? ResponseEntity.ok(member.get()) : gone();
     }
 
-    private static String allCaps(String text) {
-        return text.replaceAll("\\s+", " ").toUpperCase(Locale.ROOT);
+    @PutMapping("/submissions/{id}")
+    ResponseEntity<?> update(@PathVariable UUID id, @RequestBody Update body) {
+        if (body.version() == null) return error(HttpStatus.BAD_REQUEST, "Open the member again before saving.");
+        Map<String, String> data = MemberRepository.tidy(body.data());
+        Optional<Integer> saved = members.update(id, body.version(), data);
+        if (saved.isPresent()) return ResponseEntity.ok(Map.of("id", id, "version", saved.get()));
+
+        Optional<MemberRepository.Member> current = members.find(id);
+        if (current.isEmpty()) return gone();
+        // The first try was saved but its answer got lost, so the retry has nothing left to change.
+        if (current.get().data().equals(data)) return ResponseEntity.ok(Map.of("id", id, "version", current.get().version()));
+        return error(HttpStatus.CONFLICT, "Someone else changed this member after you opened it. Open the member again to see the latest details.");
+    }
+
+    /** Saves every row or none. Ids that are already saved are skipped, so a sheet can be sent again safely. */
+    @Transactional
+    @PostMapping("/assemblies/{id}/import")
+    public ResponseEntity<?> importMembers(@PathVariable long id, @RequestBody Import body) {
+        List<ImportRow> rows = body.rows();
+        if (rows == null || rows.isEmpty()) return error(HttpStatus.BAD_REQUEST, "There are no members to import.");
+        if (rows.size() > IMPORT_LIMIT) return error(HttpStatus.BAD_REQUEST, "Send at most " + IMPORT_LIMIT + " members at a time.");
+        if (db.sql("select id from assemblies where id = :id").param("id", id).query(Long.class).optional().isEmpty()) {
+            return error(HttpStatus.NOT_FOUND, "That assembly is no longer on the list.");
+        }
+
+        List<RowError> errors = new ArrayList<>();
+        Map<UUID, Map<String, String>> tidied = new LinkedHashMap<>();
+        for (int i = 0; i < rows.size(); i++) {
+            ImportRow row = rows.get(i);
+            try {
+                if (row.id() == null) throw new InvalidMemberException("This row has no id.");
+                tidied.putIfAbsent(row.id(), MemberRepository.tidy(row.data()));
+            } catch (InvalidMemberException e) {
+                errors.add(new RowError(i, e.getMessage()));
+            }
+        }
+        if (!errors.isEmpty()) {
+            RowError first = errors.get(0);
+            String message = nameOf(rows.get(first.index()), first.index()) + ": " + first.error() + " Nothing was saved.";
+            return ResponseEntity.badRequest().body(Map.of("error", message, "rows", errors));
+        }
+        return ResponseEntity.ok(Map.of("saved", members.addAll(id, tidied)));
+    }
+
+    @ExceptionHandler(InvalidMemberException.class)
+    ResponseEntity<?> invalid(InvalidMemberException e) {
+        return error(HttpStatus.BAD_REQUEST, e.getMessage());
+    }
+
+    private static String nameOf(ImportRow row, int index) {
+        Map<String, String> data = row.data() == null ? Map.of() : row.data();
+        String name = Stream.of("firstName", "middleName", "lastName").map(f -> MemberRepository.clean(data.get(f)))
+                .filter(Objects::nonNull).collect(Collectors.joining(" "));
+        return name.isEmpty() ? "Row " + (index + 1) : name;
+    }
+
+    private static ResponseEntity<?> gone() {
+        return error(HttpStatus.NOT_FOUND, "That member is no longer saved.");
     }
 
     private static ResponseEntity<?> error(HttpStatus status, String message) {
