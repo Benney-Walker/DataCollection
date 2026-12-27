@@ -6,6 +6,7 @@ Spring Boot API with a Postgres database. There is no login: anyone with the add
 | --- | --- |
 | `GET /api/assemblies` | Lists the assemblies |
 | `POST /api/assemblies` | Adds one: `{"name": "..."}` |
+| `PUT /api/assemblies/{id}` | Renames one: `{"name": "..."}`. Its members stay linked |
 | `POST /api/submissions` | Saves one member: `{"id": "<uuid>", "assemblyId": 1, "data": {...}}` |
 | `GET /api/assemblies/{id}/submissions` | Lists the members of one assembly |
 

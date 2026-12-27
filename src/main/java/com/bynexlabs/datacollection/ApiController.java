@@ -9,6 +9,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.stream.Collectors;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -19,6 +20,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -57,12 +59,21 @@ public class ApiController {
 
     @PostMapping("/assemblies")
     ResponseEntity<?> addAssembly(@RequestBody NewAssembly body) {
-        String name = clean(body.name());
+        return saveAssembly(body.name(), HttpStatus.CREATED, "insert into assemblies(name) values (:name) returning id, name", Map.of());
+    }
+
+    @PutMapping("/assemblies/{id}")
+    ResponseEntity<?> renameAssembly(@PathVariable long id, @RequestBody NewAssembly body) {
+        return saveAssembly(body.name(), HttpStatus.OK, "update assemblies set name = :name where id = :id returning id, name", Map.of("id", id));
+    }
+
+    private ResponseEntity<?> saveAssembly(String typed, HttpStatus success, String sql, Map<String, ?> params) {
+        String name = clean(typed);
         if (name == null || name.length() > 200) return error(HttpStatus.BAD_REQUEST, "Enter a name of up to 200 characters.");
         try {
-            Assembly saved = db.sql("insert into assemblies(name) values (:name) returning id, name")
-                    .param("name", name).query(Assembly.class).single();
-            return ResponseEntity.status(HttpStatus.CREATED).body(saved);
+            Optional<Assembly> saved = db.sql(sql).params(params).param("name", name).query(Assembly.class).optional();
+            if (saved.isEmpty()) return error(HttpStatus.NOT_FOUND, "That assembly is no longer on the list.");
+            return ResponseEntity.status(success).body(saved.get());
         } catch (DuplicateKeyException e) {
             return error(HttpStatus.CONFLICT, "\"" + name + "\" is already on the list.");
         }
