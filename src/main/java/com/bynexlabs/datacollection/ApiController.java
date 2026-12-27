@@ -99,7 +99,7 @@ public class ApiController {
                     return error(HttpStatus.BAD_REQUEST, "\"" + value + "\" is not a valid date.");
                 }
             }
-            params.put(f.json, value != null && f.isName() ? allCaps(value) : value);
+            params.put(f.json, value != null && f.isFreeText() ? allCaps(value) : value);
         }
         try {
             db.sql(INSERT).params(params).update();
@@ -113,8 +113,8 @@ public class ApiController {
         return value == null || value.isBlank() ? null : value.replace("\0", "").strip();
     }
 
-    private static String allCaps(String name) {
-        return name.replaceAll("\\s+", " ").toUpperCase(Locale.ROOT);
+    private static String allCaps(String text) {
+        return text.replaceAll("\\s+", " ").toUpperCase(Locale.ROOT);
     }
 
     private static ResponseEntity<?> error(HttpStatus status, String message) {

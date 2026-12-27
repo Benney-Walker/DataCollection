@@ -50,8 +50,12 @@ enum MemberField {
         this.requiredLabel = requiredLabel;
     }
 
-    boolean isName() {
-        return this == FIRST_NAME || this == MIDDLE_NAME || this == LAST_NAME;
+    /** Typed in freely, so it is saved in all caps. The rest are dropdown choices, dates, a phone number or an email. */
+    boolean isFreeText() {
+        return switch (this) {
+            case TITLE, GENDER, MEMBER_TYPE, MARITAL_STATUS, HOLY_GHOST_BAPTISM, WATER_BAPTISM, COMMUNICANT, DEDICATED, PHONE, EMAIL -> false;
+            default -> !isDate();
+        };
     }
 
     boolean isDate() {

@@ -9,7 +9,7 @@ Spring Boot API with a Postgres database. There is no login: anyone with the add
 | `POST /api/submissions` | Saves one member: `{"id": "<uuid>", "assemblyId": 1, "data": {...}}` |
 | `GET /api/assemblies/{id}/submissions` | Lists the members of one assembly |
 
-First, middle and last names are saved in all caps, however they were typed.
+Typed-in answers such as names, hometown and occupation are saved in all caps. Dropdown choices, dates, phone and email are not changed.
 
 The field names in `data` are in `MemberField.java`, and the tables are in `schema.sql`, which runs at startup.
 
