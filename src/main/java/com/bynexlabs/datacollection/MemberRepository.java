@@ -87,6 +87,20 @@ class MemberRepository {
         return db.sql(UPDATE).params(params).query(Integer.class).optional();
     }
 
+    /** Does nothing when the member is not in the assembly it should move from. The version stays, so an edit in progress can still be saved. */
+    void move(UUID id, long from, long to) {
+        db.sql("update members set assembly_id = :to where id = :id and assembly_id = :from")
+                .param("id", id).param("from", from).param("to", to).update();
+    }
+
+    /** Whether someone else in the member's assembly has the same birth date and a matching name. */
+    boolean hasDuplicate(Member member) {
+        PersonName name = PersonName.of(member.data());
+        return db.sql("select o.* from members o join members m on m.assembly_id = o.assembly_id and m.date_of_birth = o.date_of_birth "
+                        + "where m.id = :id and o.id <> m.id").param("id", member.id())
+                .query((rs, n) -> PersonName.of(data(rs))).list().stream().anyMatch(name::matches);
+    }
+
     Optional<Member> find(UUID id) {
         return db.sql("select * from members where id = :id").param("id", id)
                 .query((rs, n) -> new Member(id, rs.getLong("assembly_id"), rs.getInt("version"), data(rs))).optional();

@@ -20,6 +20,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /** Duplicates are always saved. This lists them for the admin, who keeps one or all of them. */
@@ -29,7 +30,8 @@ public class DuplicateController {
     public record Ref(UUID id, Integer version) {}
     public record Choice(List<Ref> keep, List<Ref> remove) {}
     public record Candidate(UUID id, int version, Instant createdAt, Map<String, String> data) {}
-    public record Group(long assemblyId, List<Candidate> members) {}
+    /** Kept means the admin has already decided about every matching pair in the group. */
+    public record Group(long assemblyId, boolean kept, List<Candidate> members) {}
     private record Row(long assemblyId, Candidate member, PersonName name) {}
 
     private final JdbcClient db;
@@ -38,12 +40,14 @@ public class DuplicateController {
         this.db = db;
     }
 
+    /** Groups still to decide on, or with all=true also those already kept, so a mistake can be corrected. */
     @GetMapping
-    List<Group> duplicates() {
+    List<Group> duplicates(@RequestParam(defaultValue = "false") boolean all) {
         Set<Set<UUID>> separate = new HashSet<>(db.sql("select member_a, member_b from separate_people")
                 .query((rs, n) -> Set.of(rs.getObject(1, UUID.class), rs.getObject(2, UUID.class))).list());
-        return groups().stream().filter(g -> hasOpenPair(g, separate))
-                .map(g -> new Group(g.get(0).assemblyId(), g.stream().map(Row::member).toList())).toList();
+        return groups().stream()
+                .map(g -> new Group(g.get(0).assemblyId(), !hasOpenPair(g, separate), g.stream().map(Row::member).toList()))
+                .filter(g -> all || !g.kept()).toList();
     }
 
     @Transactional
@@ -63,15 +67,20 @@ public class DuplicateController {
 
         // Locked in a fixed order, so two admins choosing at once take turns instead of blocking each other.
         Map<UUID, Integer> current = new HashMap<>();
-        db.sql("select id, version from members where id in (:ids) order by id for update").param("ids", wanted.keySet())
-                .query(rs -> { current.put(rs.getObject("id", UUID.class), rs.getInt("version")); });
+        Set<Long> assemblies = new HashSet<>();
+        db.sql("select id, version, assembly_id from members where id in (:ids) order by id for update").param("ids", wanted.keySet())
+                .query(rs -> {
+                    current.put(rs.getObject("id", UUID.class), rs.getInt("version"));
+                    assemblies.add(rs.getLong("assembly_id"));
+                });
         boolean keptAreCurrent = keep.stream().allMatch(r -> r.version().equals(current.get(r.id())));
         // The first try worked but its answer got lost, so there is nothing left to do.
         if (keptAreCurrent && !remove.isEmpty() && remove.stream().noneMatch(r -> current.containsKey(r.id()))) {
             return ResponseEntity.ok(Map.of("removed", remove.size()));
         }
-        if (!current.equals(wanted)) {
-            return error(HttpStatus.CONFLICT, "Someone changed or removed one of these members. Check the latest details and choose again.");
+        // Moving a member keeps its version, so a move shows up as more than one assembly.
+        if (!current.equals(wanted) || assemblies.size() > 1) {
+            return error(HttpStatus.CONFLICT, "Someone changed, moved or removed one of these members. Check the latest details and choose again.");
         }
         if (groups().stream().noneMatch(g -> ids(g).containsAll(wanted.keySet()))) {
             return error(HttpStatus.BAD_REQUEST, "These members are not duplicates of each other.");

@@ -33,6 +33,7 @@ public class ApiController {
     /** The browser picks the id, so retrying after a dropped connection can't save the same member twice. */
     public record Submission(UUID id, Long assemblyId, Map<String, String> data) {}
     public record Update(Integer version, Map<String, String> data) {}
+    public record Move(Long from, Long to) {}
     public record ImportRow(UUID id, Map<String, String> data) {}
     public record Import(List<ImportRow> rows) {}
     public record RowError(int index, String error) {}
@@ -120,6 +121,23 @@ public class ApiController {
         // The first try was saved but its answer got lost, so the retry has nothing left to change.
         if (current.get().data().equals(data)) return ResponseEntity.ok(Map.of("id", id, "version", current.get().version()));
         return error(HttpStatus.CONFLICT, "Someone else changed this member after you opened it. Open the member again to see the latest details.");
+    }
+
+    @PutMapping("/submissions/{id}/assembly")
+    ResponseEntity<?> move(@PathVariable UUID id, @RequestBody Move body) {
+        if (body.from() == null || body.to() == null) return error(HttpStatus.BAD_REQUEST, "Choose an assembly to move the member to.");
+        try {
+            members.move(id, body.from(), body.to());
+        } catch (DataIntegrityViolationException e) {
+            return error(HttpStatus.NOT_FOUND, "That assembly is no longer on the list.");
+        }
+        Optional<MemberRepository.Member> member = members.find(id);
+        if (member.isEmpty()) return gone();
+        // Already being there is a success too, because the answer to the first try may have got lost.
+        if (member.get().assemblyId() != body.to()) {
+            return error(HttpStatus.CONFLICT, "Someone else already moved this member to another assembly.");
+        }
+        return ResponseEntity.ok(Map.of("id", id, "assemblyId", body.to(), "duplicate", members.hasDuplicate(member.get())));
     }
 
     /** Saves every row or none. Ids that are already saved are skipped, so a sheet can be sent again safely. */
