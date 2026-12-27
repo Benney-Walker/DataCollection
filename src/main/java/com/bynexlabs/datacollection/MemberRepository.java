@@ -121,7 +121,7 @@ class MemberRepository {
         return params;
     }
 
-    private static Map<String, String> data(ResultSet rs) throws SQLException {
+    static Map<String, String> data(ResultSet rs) throws SQLException {
         Map<String, String> data = new LinkedHashMap<>();
         for (MemberField f : MemberField.values()) {
             String value = rs.getString(f.column);

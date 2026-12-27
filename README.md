@@ -13,8 +13,12 @@ Spring Boot API with a Postgres database. There is no login: anyone with the add
 | `GET /api/submissions/{id}` | Opens one member: `{id, assemblyId, version, data}` |
 | `PUT /api/submissions/{id}` | Replaces a member's answers: `{"version": 1, "data": {...}}`. 409 if someone else changed them first |
 | `POST /api/assemblies/{id}/import` | Adds up to 1000 members: `{"rows": [{"id": "<uuid>", "data": {...}}]}`. Saves all or none, and skips ids already saved |
+| `GET /api/duplicates` | Lists groups with the same name and birth date in one assembly |
+| `POST /api/duplicates/resolve` | Keeps some and removes the rest: `{"keep": [{"id", "version"}], "remove": [...]}` |
 
 Typed-in answers such as names, hometown and occupation are saved in all caps. Dropdown choices, dates, phone and email are not changed.
+
+Removed duplicates are copied to the `removed_members` table first, so a mistake can be undone.
 
 The field names in `data` are in `MemberField.java`, and the tables are in `schema.sql`, which runs at startup.
 

@@ -47,3 +47,19 @@ create index if not exists members_assembly on members (assembly_id, created_at)
 
 -- Goes up by one on every update, so a collector can't overwrite a change they haven't seen.
 alter table members add column if not exists version integer not null default 1;
+
+-- Pairs that look like duplicates but that the admin chose to keep, so they aren't reported again.
+create table if not exists separate_people (
+  member_a uuid not null references members(id) on delete cascade,
+  member_b uuid not null references members(id) on delete cascade,
+  primary key (member_a, member_b),
+  check (member_a < member_b)
+);
+create index if not exists separate_people_b on separate_people (member_b);
+
+-- A copy of each duplicate the admin removed, so that a mistake can be undone.
+create table if not exists removed_members (
+  id uuid not null,
+  record jsonb not null,
+  removed_at timestamptz not null default now()
+);
