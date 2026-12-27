@@ -50,6 +50,10 @@ enum MemberField {
         this.requiredLabel = requiredLabel;
     }
 
+    boolean isName() {
+        return this == FIRST_NAME || this == MIDDLE_NAME || this == LAST_NAME;
+    }
+
     boolean isDate() {
         return this == DATE_OF_BIRTH || json.endsWith("Date");
     }

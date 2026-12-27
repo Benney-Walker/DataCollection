@@ -9,6 +9,8 @@ Spring Boot API with a Postgres database. There is no login: anyone with the add
 | `POST /api/submissions` | Saves one member: `{"id": "<uuid>", "assemblyId": 1, "data": {...}}` |
 | `GET /api/assemblies/{id}/submissions` | Lists the members of one assembly |
 
+First, middle and last names are saved in all caps, however they were typed.
+
 The field names in `data` are in `MemberField.java`, and the tables are in `schema.sql`, which runs at startup.
 
 Settings: `DB_URL` (a `jdbc:postgresql://` address), `DB_USER`, `DB_PASSWORD`, `ALLOWED_ORIGINS` and `PORT`.
