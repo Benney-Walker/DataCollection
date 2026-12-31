@@ -53,6 +53,12 @@ public class ApiController {
         return Map.of("status", "ok");
     }
 
+    /** Only reached with the right login, so the login page uses it to check one. */
+    @GetMapping("/login")
+    Map<String, String> login() {
+        return Map.of("status", "ok");
+    }
+
     @GetMapping("/assemblies")
     List<Assembly> assemblies() {
         return db.sql("select id, name from assemblies order by lower(name)").query(Assembly.class).list();

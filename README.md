@@ -1,9 +1,14 @@
 # Member data collection: backend
 
-Spring Boot API with a Postgres database. There is no login: anyone with the address can read and add data.
+Spring Boot API with a Postgres database. The admin's requests need a login; the ones the collectors' page uses do not.
+
+The login is sent with each admin request as HTTP Basic authentication. It is `admin` / `admin` until `ADMIN_USERNAME` and `ADMIN_PASSWORD` are set. `SecurityConfig.java` lists what is open, and everything else needs the login.
+
+Open to anyone with the address: listing the assemblies, saving a member, finding members by name, and opening or updating one member.
 
 | Endpoint | What it does |
 | --- | --- |
+| `GET /api/login` | Answers 200 if the login is right and 401 if not |
 | `GET /api/assemblies` | Lists the assemblies |
 | `POST /api/assemblies` | Adds one: `{"name": "..."}` |
 | `PUT /api/assemblies/{id}` | Renames one: `{"name": "..."}`. Its members stay linked |
@@ -23,5 +28,5 @@ Removed duplicates are copied to the `removed_members` table first, so a mistake
 
 The field names in `data` are in `MemberField.java`, and the tables are in `schema.sql`, which runs at startup.
 
-Settings: `DB_URL` (a `jdbc:postgresql://` address), `DB_USER`, `DB_PASSWORD`, `ALLOWED_ORIGINS` and `PORT`.
+Settings: `DB_URL` (a `jdbc:postgresql://` address), `DB_USER`, `DB_PASSWORD`, `ALLOWED_ORIGINS`, `ADMIN_USERNAME`, `ADMIN_PASSWORD` and `PORT`.
 Running the app or its test needs a Postgres database.
