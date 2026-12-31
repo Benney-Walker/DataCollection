@@ -53,7 +53,7 @@ public class ApiController {
         return Map.of("status", "ok");
     }
 
-    /** Only reached with the right login, so the login page uses it to check one. */
+    /** Only reached while logged in, so the admin page asks this when it opens. */
     @GetMapping("/login")
     Map<String, String> login() {
         return Map.of("status", "ok");

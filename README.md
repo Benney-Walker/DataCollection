@@ -2,13 +2,17 @@
 
 Spring Boot API with a Postgres database. The admin's requests need a login; the ones the collectors' page uses do not.
 
-The login is sent with each admin request as HTTP Basic authentication. It is `admin` / `admin` until `ADMIN_USERNAME` and `ADMIN_PASSWORD` are set. `SecurityConfig.java` lists what is open, and everything else needs the login.
+`POST /api/login` starts a session, whose id is in an `HttpOnly` cookie that scripts on the page can't read. The pages send the admin's requests through their own address (`vercel.json` in their repository), because browsers such as Safari block cookies from another address. Sessions are kept in the database, so a restart logs nobody out. They end on logout or after 12 hours without use.
+
+The login is `admin` / `admin` until `ADMIN_USERNAME` and `ADMIN_PASSWORD` are set. `SecurityConfig.java` lists what is open, and everything else needs the login.
 
 Open to anyone with the address: listing the assemblies, saving a member, finding members by name, and opening or updating one member.
 
 | Endpoint | What it does |
 | --- | --- |
-| `GET /api/login` | Answers 200 if the login is right and 401 if not |
+| `POST /api/login` | Logs the admin in: `username` and `password` as form fields. 401 if they are wrong |
+| `GET /api/login` | 200 while logged in, 401 if not |
+| `POST /api/logout` | Ends the session |
 | `GET /api/assemblies` | Lists the assemblies |
 | `POST /api/assemblies` | Adds one: `{"name": "..."}` |
 | `PUT /api/assemblies/{id}` | Renames one: `{"name": "..."}`. Its members stay linked |

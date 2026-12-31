@@ -63,3 +63,23 @@ create table if not exists removed_members (
   record jsonb not null,
   removed_at timestamptz not null default now()
 );
+
+-- Who is logged in as the admin. Spring Session reads and writes these two, so their names and columns are fixed.
+create table if not exists spring_session (
+  primary_id char(36) primary key,
+  session_id char(36) not null,
+  creation_time bigint not null,
+  last_access_time bigint not null,
+  max_inactive_interval int not null,
+  expiry_time bigint not null,
+  principal_name varchar(100)
+);
+create unique index if not exists spring_session_ix1 on spring_session (session_id);
+create index if not exists spring_session_ix2 on spring_session (expiry_time);
+create index if not exists spring_session_ix3 on spring_session (principal_name);
+create table if not exists spring_session_attributes (
+  session_primary_id char(36) not null references spring_session(primary_id) on delete cascade,
+  attribute_name varchar(200) not null,
+  attribute_bytes bytea not null,
+  primary key (session_primary_id, attribute_name)
+);
